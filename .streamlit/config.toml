@@ -1,0 +1,23 @@
+# WattTime brand theme. Fonts load from Google Fonts in the viewer's browser.
+
+[server]
+headless = true
+# The full-resolution co2_moer map is ~19.5 MB of JSON; compression sends ~6 MB.
+enableWebsocketCompression = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+backgroundColor = "#ffffff"
+# Fill for text boxes, dropdowns and other inputs. Brand light blue reads as
+# "fill this in"; gray read as disabled on the white page.
+secondaryBackgroundColor = "#dbf0f2"
+textColor = "#000000"
+primaryColor = "#000000"
+font = "Poppins:https://fonts.googleapis.com/css2?family=Poppins:wght@400;500&display=swap, sans-serif"
+headingFont = "Lexend Deca:https://fonts.googleapis.com/css2?family=Lexend+Deca:wght@400;700&display=swap, sans-serif"

@@ -1,0 +1,14 @@
+# pixi
+.pixi/
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# streamlit
+.streamlit/secrets.toml
+
+# Raw full-resolution /v3/maps downloads (~34 MB). The app uses the simplified
+# copies in data/boundaries/, which are committed. See scripts/fetch_maps.py.
+data/maps/

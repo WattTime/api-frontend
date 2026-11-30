@@ -1,0 +1,164 @@
+"""Simulated identity-provider screens (sign in, create account, verify email, reset password).
+
+They stand in for WattTime's future Keycloak-hosted pages: the data app itself has
+no credential fields. These are the only screens that handle a password, and the
+password is used for one API call and not stored.
+"""
+from __future__ import annotations
+
+import re
+
+import streamlit as st
+
+import auth
+import routes
+import usage_log
+import wt_api
+
+PASSWORD_RULE = "At least 8 characters, including a letter, a number and a special character (such as ! @ # $)."
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def password_problems(pw: str) -> list:
+    problems = []
+    if len(pw) < 8:
+        problems.append("at least 8 characters")
+    if not re.search(r"[A-Za-z]", pw):
+        problems.append("a letter")
+    if not re.search(r"\d", pw):
+        problems.append("a number")
+    if not re.search(r"[^A-Za-z0-9]", pw):
+        problems.append("a special character")
+    return problems
+
+
+def _card():
+    """Centered card with the account-service header, like a hosted sign-in page."""
+    st.markdown(
+        "<style>[data-testid='stHeader']{display:none}</style>"
+        "<div style='text-align:center;margin:2.5rem 0 1rem'>"
+        "<div style='font-family:\"Lexend Deca\",sans-serif;font-weight:700;font-size:1.9rem'>WattTime</div>"
+        "<div style='color:#434343;font-size:0.95rem'>Account</div></div>",
+        unsafe_allow_html=True,
+    )
+    _, mid, _ = st.columns([1, 1.4, 1])
+    return mid.container(border=True)
+
+
+def _notice():
+    note = st.session_state.pop("_auth_notice", None)
+    if note:
+        st.info(note)
+
+
+def sign_in():
+    usage_log.step("signin_screen")
+    with _card():
+        st.subheader("Sign in to your account")
+        _notice()
+        with st.form("signin", border=False):
+            user = st.text_input("Username", autocomplete="username")
+            pw = st.text_input("Password", type="password", autocomplete="current-password")
+            submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
+        if submitted:
+            if not user or not pw:
+                st.error("Enter your username and password.")
+            else:
+                try:
+                    auth.sign_in(user.strip(), pw)
+                except wt_api.BadCredentials:
+                    st.error("Invalid username or password.")
+                except wt_api.Forbidden:
+                    st.error(
+                        "This account can't sign in yet. If you just created it, click the link in "
+                        "the verification email we sent, then try again."
+                    )
+                except wt_api.WattTimeError as exc:  # rate limit, outage, no response
+                    st.error(f"Sign-in didn't work: {exc.message}")
+                else:
+                    usage_log.step("signed_in")
+                    st.switch_page(routes.page("main"))
+        c1, c2 = st.columns(2)
+        if c1.button("Forgot password?", type="tertiary"):
+            st.switch_page(routes.page("reset"))
+        if c2.button("New user? Create account", type="tertiary"):
+            st.switch_page(routes.page("register"))
+        if st.button("Back to data download", type="tertiary"):
+            st.switch_page(routes.page("main"))
+
+
+def register():
+    usage_log.step("register_screen")
+    with _card():
+        st.subheader("Create your account")
+        with st.form("register", border=False):
+            user = st.text_input("Username", help="You'll use this to sign in.", autocomplete="username")
+            email = st.text_input("Work email", help="We'll send a link to confirm it.", autocomplete="email")
+            org = st.text_input("Organization", autocomplete="organization")
+            pw = st.text_input("Password", type="password", autocomplete="new-password")
+            pw2 = st.text_input("Confirm password", type="password", autocomplete="new-password")
+            st.caption(PASSWORD_RULE)
+            submitted = st.form_submit_button("Create account", type="primary", width="stretch")
+        if submitted:
+            errors = []
+            if not user.strip():
+                errors.append("Choose a username.")
+            if not _EMAIL_RE.match(email.strip()):
+                errors.append("Enter a valid email address.")
+            if not org.strip():
+                errors.append("Enter your organization.")
+            problems = password_problems(pw)
+            if problems:
+                errors.append("Password needs " + ", ".join(problems) + ".")
+            elif pw != pw2:
+                errors.append("The two passwords don't match.")
+            for e in errors:
+                st.error(e)
+            if not errors:
+                try:
+                    wt_api.register(user.strip(), pw, email.strip(), org.strip())
+                except wt_api.WattTimeError as exc:
+                    st.error(f"We couldn't create the account: {exc.message}")
+                else:
+                    usage_log.step("registered")
+                    st.session_state["_pending_user"] = user.strip()
+                    st.session_state["_pending_email"] = email.strip()
+                    st.switch_page(routes.page("verify"))
+        if st.button("Already have an account? Sign in", type="tertiary"):
+            st.switch_page(routes.page("signin"))
+
+
+def verify_email():
+    usage_log.step("verify_screen")
+    email = st.session_state.get("_pending_email", "your email address")
+    with _card():
+        st.subheader("Check your email")
+        st.write(
+            f"We sent a verification link to **{email}**. Click the link in that email, "
+            "then come back here and sign in."
+        )
+        st.caption("It can take a few minutes to arrive. Check your spam folder if you don't see it.")
+        if st.button("I've verified -- continue to sign in", type="primary", width="stretch"):
+            st.session_state["_auth_notice"] = "Email verified? Sign in with your new account."
+            st.switch_page(routes.page("signin"))
+
+
+def forgot_password():
+    usage_log.step("reset_screen")
+    with _card():
+        st.subheader("Reset your password")
+        with st.form("reset", border=False):
+            user = st.text_input("Username", autocomplete="username")
+            submitted = st.form_submit_button("Email me a reset link", type="primary", width="stretch")
+        if submitted:
+            if not user.strip():
+                st.error("Enter your username.")
+            else:
+                try:
+                    wt_api.request_password_reset(user.strip())
+                except wt_api.WattTimeError as exc:
+                    st.error(f"We couldn't send a reset link: {exc.message}")
+                else:
+                    st.success("If that account exists, we've emailed it a link to reset the password.")
+        if st.button("Back to sign in", type="tertiary"):
+            st.switch_page(routes.page("signin"))
