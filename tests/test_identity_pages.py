@@ -20,3 +20,24 @@ def test_needs_letter():
 
 def test_needs_special():
     assert password_problems("abcdefgh1") == ["a special character"]
+
+
+from identity_pages import USERNAME_MAX, username_problems  # noqa: E402
+
+
+def test_username_allowed_characters():
+    assert username_problems("geoff.h_test-1@wt") == []
+
+
+def test_username_too_long():
+    assert username_problems("a" * (USERNAME_MAX + 1))[0].startswith("Username is 24 characters")
+    assert username_problems("a" * USERNAME_MAX) == []
+
+
+def test_username_names_the_bad_characters():
+    msg = " ".join(username_problems("geoff h!"))
+    assert "space" in msg and "!" in msg and "@ _ - ." in msg
+
+
+def test_username_empty():
+    assert username_problems("") == ["Choose a username."]

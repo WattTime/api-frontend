@@ -16,7 +16,26 @@ import usage_log
 import wt_api
 
 PASSWORD_RULE = "At least 8 characters, including a letter, a number and a special character (such as ! @ # $)."
+# From the API's /register error text: "less than 24 characters and only include
+# alphanumerics or special characters (@, _, -, .)". Not in the published spec.
+USERNAME_MAX = 23
+USERNAME_RULE = f"Up to {USERNAME_MAX} characters: letters, numbers and @ _ - . only (no spaces)."
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9@_.\-]+$")
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def username_problems(user: str) -> list:
+    """Plain-language reasons the API would reject this username (empty = fine)."""
+    problems = []
+    if not user:
+        return ["Choose a username."]
+    if len(user) > USERNAME_MAX:
+        problems.append(f"Username is {len(user)} characters; the limit is {USERNAME_MAX}.")
+    bad = sorted({c for c in user if not _USERNAME_RE.match(c)})
+    if bad:
+        shown = " ".join("space" if c == " " else c for c in bad)
+        problems.append(f"Username can't contain: {shown}. Use letters, numbers and @ _ - . only.")
+    return problems
 
 
 def password_problems(pw: str) -> list:
@@ -93,6 +112,7 @@ def register():
         st.subheader("Create your account")
         with st.form("register", border=False):
             user = st.text_input("Username", help="You'll use this to sign in.", autocomplete="username")
+            st.caption(USERNAME_RULE)
             email = st.text_input("Work email", help="We'll send a link to confirm it.", autocomplete="email")
             org = st.text_input("Organization", autocomplete="organization")
             pw = st.text_input("Password", type="password", autocomplete="new-password")
@@ -101,8 +121,7 @@ def register():
             submitted = st.form_submit_button("Create account", type="primary", width="stretch")
         if submitted:
             errors = []
-            if not user.strip():
-                errors.append("Choose a username.")
+            errors.extend(username_problems(user.strip()))
             if not _EMAIL_RE.match(email.strip()):
                 errors.append("Enter a valid email address.")
             if not org.strip():
