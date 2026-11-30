@@ -29,10 +29,11 @@ UPGRADE_REQUEST_KEY = "<shared key>"
 UPGRADE_REQUEST_EMAIL = "<address that receives upgrade requests>"
 ```
 
-- `UPGRADE_REQUEST_URL` + `UPGRADE_REQUEST_KEY`: the "Request permissions upgrade"
-  button posts the signed-in username to a Google Apps Script web app, which emails
-  the request. Setup steps are at the top of `scripts/upgrade_request.gs`; the key
-  must match that script's `SHARED_KEY` property.
+- `UPGRADE_REQUEST_URL` + `UPGRADE_REQUEST_KEY`: a Google Apps Script web app
+  (`scripts/upgrade_request.gs`, setup steps at its top; the key must match its
+  `SHARED_KEY` property). The "Request permissions upgrade" button posts the
+  signed-in username to it, and it emails the request. The same script records
+  usage rows (below).
 - `UPGRADE_REQUEST_EMAIL`: fallback. If the URL and key aren't set, or a send fails,
   the button opens a prefilled email to this address instead.
 - With none of the three set, the button is shown disabled.
@@ -72,9 +73,17 @@ from `/v3/region-from-loc`, which uses the API's full-resolution shapes.
   **Settings -> Secrets**.
 - Community Cloud installs from `requirements.txt`, not `pixi.toml`. When you change
   a dependency, update both.
-- Each push to `main` redeploys. The app log (under **Manage app**) includes one
-  line per step each tester session reaches, with a random session id and no
-  usernames.
+- Each push to `main` redeploys.
+
+## Usage log
+
+Each step a session reaches (landing, sign-in, pin dropped, data downloaded, CSV
+downloaded, upgrade requested, ...) is recorded once per session: as a line in the
+app log (under **Manage app**), and as a row in the "usage" tab of the Google Sheet
+named by the Apps Script's `SHEET_ID` property. A row has the UTC time, a random
+session id, the username (blank before sign-in), the step, seconds since the
+session started, the selected signal and region, and the host (local runs show
+`localhost`). Steps are listed in `usage_log.py`'s callers (`grep usage_log.step`).
 
 ## Code map
 
@@ -89,4 +98,5 @@ from `/v3/region-from-loc`, which uses the API's full-resolution shapes.
 | `carpet.py` | Unit conversion, time averaging, the heatmap and the CSV |
 | `upgrade.py`, `scripts/upgrade_request.gs` | Permissions-upgrade request |
 | `boundary_build.py`, `scripts/fetch_maps.py` | Map outline refresh |
-| `usage_log.py` | Step logging for usability tests |
+| `usage_log.py` | Usage rows for usability tests |
+| `app_secrets.py` | Reads optional secrets |

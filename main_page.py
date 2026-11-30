@@ -10,9 +10,9 @@ from zoneinfo import ZoneInfo, available_timezones
 
 import pandas as pd
 import streamlit as st
-from streamlit.errors import StreamlitSecretNotFoundError
 
 import access
+import app_secrets
 import auth
 import carpet
 import geo
@@ -374,17 +374,10 @@ _UPGRADE_CSS = (
 )
 
 
-def _secret(name: str) -> Optional[str]:
-    try:
-        return st.secrets[name] if name in st.secrets else None
-    except StreamlitSecretNotFoundError:  # no secrets.toml at all
-        return None
-
-
 def _upgrade_button() -> None:
     """One-click request through the Apps Script endpoint; prefilled email if that isn't set up or fails."""
-    url, key = _secret("UPGRADE_REQUEST_URL"), _secret("UPGRADE_REQUEST_KEY")
-    email = _secret("UPGRADE_REQUEST_EMAIL")
+    url, key = app_secrets.get("UPGRADE_REQUEST_URL"), app_secrets.get("UPGRADE_REQUEST_KEY")
+    email = app_secrets.get("UPGRADE_REQUEST_EMAIL")
     mailto = upgrade.mailto_link(email, auth.username()) if email else None
     st.markdown(_UPGRADE_CSS, unsafe_allow_html=True)
 
