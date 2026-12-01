@@ -64,7 +64,8 @@ function sendRequestEmail_(username) {
 }
 
 // Columns of the usage tab, in order; matches the row the app sends.
-const LOG_COLUMNS = ['time_utc', 'session', 'username', 'step', 'seconds', 'signal', 'region', 'host'];
+const LOG_COLUMNS = ['time_utc', 'session', 'username', 'step', 'seconds', 'signal', 'region', 'host',
+                     'user_local_time'];
 
 function logRow_(row) {
   if (!row || typeof row !== 'object') {
@@ -87,6 +88,12 @@ function logRow_(row) {
   if (tab.getLastRow() === 0) {
     tab.appendRow(LOG_COLUMNS);
     tab.setFrozenRows(1);
+  } else {
+    // Columns added since the tab was created: bring the header row up to date.
+    const header = tab.getRange(1, 1, 1, LOG_COLUMNS.length).getValues()[0];
+    if (header.join('|') !== LOG_COLUMNS.join('|')) {
+      tab.getRange(1, 1, 1, LOG_COLUMNS.length).setValues([LOG_COLUMNS]);
+    }
   }
   tab.appendRow(values);
   return reply_(true);
@@ -105,5 +112,6 @@ function testSend() {
 /** Run from the editor once to grant the Sheets permission; adds one test row. */
 function testLog() {
   logRow_({time_utc: 'test', session: 'editor', username: 'test-user-from-editor',
-           step: 'test_from_editor', seconds: 0, signal: '', region: '', host: 'script editor'});
+           step: 'test_from_editor', seconds: 0, signal: '', region: '', host: 'script editor',
+           user_local_time: ''});
 }

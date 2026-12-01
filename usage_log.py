@@ -6,8 +6,9 @@ UPGRADE_REQUEST_KEY) -- as a row in a Google Sheet via that script's "log" actio
 
 A row holds the UTC time, a random per-session id, the signed-in username (blank
 before sign-in), the step, seconds since the session started, the selected signal
-and region (blank when none is selected), and the app's host, which separates
-local test runs from the deployed app. Never passwords, tokens or coordinates.
+and region (blank when none is selected), the app's host, which separates
+local test runs from the deployed app, and the same moment on the visitor's own
+clock with their browser's time zone. Never passwords, tokens or coordinates.
 
 Sending happens in a background thread so visitors never wait on it. A failed
 send is reported on the console and otherwise ignored: losing a usage row must
@@ -22,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import requests
 import streamlit as st
@@ -46,10 +48,23 @@ def _host() -> str:
     return urlsplit(url).netloc if url else ""
 
 
-def build_row(name: str, ss, username: Optional[str], host: str) -> dict:
+def _local_time(now_utc: datetime, browser_tz: Optional[str]) -> str:
+    """The same instant on the visitor's own clock, e.g. "2026-12-01 07:05:12 (America/Denver)".
+    Blank if the browser didn't report a time zone or reported one we can't look up."""
+    if not browser_tz:
+        return ""
+    try:
+        zone = ZoneInfo(browser_tz)
+    except (ZoneInfoNotFoundError, ValueError):
+        return ""
+    return f"{now_utc.astimezone(zone):%Y-%m-%d %H:%M:%S} ({browser_tz})"
+
+
+def build_row(name: str, ss, username: Optional[str], host: str, browser_tz: Optional[str] = None) -> dict:
     sel = ss.get("sel")  # None until a place is chosen; region is None if no region covers a pin
+    now = datetime.now(timezone.utc)
     return {
-        "time_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+        "time_utc": now.strftime("%Y-%m-%d %H:%M:%S"),
         "session": ss["_usage_sid"],
         "username": username or "",
         "step": name,
@@ -57,6 +72,7 @@ def build_row(name: str, ss, username: Optional[str], host: str) -> dict:
         "signal": sel["signal"] if sel else "",
         "region": (sel["region"] or "") if sel else "",
         "host": host,
+        "user_local_time": _local_time(now, browser_tz),
     }
 
 
@@ -83,7 +99,7 @@ def step(name: str) -> None:
     if name in ss["_usage_seen"]:
         return
     ss["_usage_seen"].add(name)
-    row = build_row(name, ss, auth.username(), _host())
+    row = build_row(name, ss, auth.username(), _host(), st.context.timezone)
     _log.info("session=%s step=%s t=%.1fs", row["session"], name, row["seconds"])
     url, key = app_secrets.get("UPGRADE_REQUEST_URL"), app_secrets.get("UPGRADE_REQUEST_KEY")
     if url and key:

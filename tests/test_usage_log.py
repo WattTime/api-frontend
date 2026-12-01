@@ -1,5 +1,7 @@
 import logging
 import time
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 import requests
@@ -19,7 +21,8 @@ def test_row_has_username_step_and_selection_but_no_coordinates():
     assert (row["signal"], row["region"], row["host"]) == ("co2_moer", "CAISO_NORTH", "app.streamlit.app")
     assert 4.5 <= row["seconds"] <= 6
     assert "37.77" not in str(row) and "-122.42" not in str(row)
-    assert list(row) == ["time_utc", "session", "username", "step", "seconds", "signal", "region", "host"]
+    assert list(row) == ["time_utc", "session", "username", "step", "seconds", "signal", "region", "host",
+                         "user_local_time"]
 
 
 def test_row_before_sign_in_and_before_a_place_is_chosen():
@@ -76,3 +79,15 @@ def test_send_failure_is_reported_not_raised(monkeypatch, caplog, outcome):
         usage_log._log.propagate = False
     assert "not saved to the sheet" in caplog.text
     assert "script.example" not in caplog.text  # the secret URL never reaches the log
+
+
+def test_user_local_time_is_the_same_instant_on_the_visitors_clock():
+    row = usage_log.build_row("landing", _ss(None), None, "h", "America/Denver")
+    utc = datetime.strptime(row["time_utc"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    expected = utc.astimezone(ZoneInfo("America/Denver")).strftime("%Y-%m-%d %H:%M:%S")
+    assert row["user_local_time"] == f"{expected} (America/Denver)"
+
+
+@pytest.mark.parametrize("tz", [None, "", "Not/AZone"])
+def test_user_local_time_blank_without_a_usable_time_zone(tz):
+    assert usage_log.build_row("landing", _ss(None), None, "h", tz)["user_local_time"] == ""
