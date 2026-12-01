@@ -24,6 +24,11 @@ def _clear_user_state() -> None:
     if job is not None:
         job["cancel"].set()
     for key in list(st.session_state.keys()):
+        # The usage-log session id and clock describe the browser visit, not the
+        # account, so one visit stays one session across sign-in. Its "steps
+        # already logged" set is reset so the new account's steps are recorded.
+        if key in ("_usage_sid", "_usage_t0", "_usage_last"):
+            continue
         del st.session_state[key]
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 from zoneinfo import ZoneInfo, available_timezones
@@ -70,7 +71,7 @@ def _api(fn, *args, **kwargs):
     except wt_api.NotFound:
         raise
     except wt_api.WattTimeError as exc:
-        st.error(f"The WattTime API request failed: {exc.message}")
+        usage_log.show_error(f"The WattTime API request failed: {exc.message}")
         st.stop()
 
 
@@ -215,7 +216,7 @@ def _where(df) -> Optional[dict]:
             try:
                 lat, lon = geo.parse_coordinates(text)
             except geo.CoordinateError as exc:
-                st.error(str(exc))
+                usage_log.show_error(str(exc))
             else:
                 ss["sel"] = _resolve_point(lat, lon, signal, bsig)
                 ss["view"] = (lat, lon)
@@ -404,9 +405,9 @@ def _upgrade_button() -> None:
             upgrade.send_request(url, key, auth.username())
     except upgrade.RequestNotSent as exc:
         if mailto is None:
-            st.error(f"The request couldn't be sent: {exc}. Please try again later.")
+            usage_log.show_error(f"The request couldn't be sent: {exc}. Please try again later.")
             return
-        st.error(f"The request couldn't be sent: {exc}. You can send it by email instead.")
+        usage_log.show_error(f"The request couldn't be sent: {exc}. You can send it by email instead.")
         st.link_button("Open email request", mailto, width="stretch")
         return
     ss["upgrade_sent_at"] = datetime.now(timezone.utc).strftime("%b %d, %H:%M UTC")
@@ -481,11 +482,11 @@ def _when_and_data(df, choice: dict) -> None:
         return
     start_d, end_d = picked
     if (end_d - start_d).days + 1 > MAX_PULL_DAYS:
-        st.error("Choose at most two years at a time.")
+        usage_log.show_error("Choose at most two years at a time.")
         return
 
     if st.button("Get data", type="primary"):
-        _start_pull(signal, region, choice["region_name"], tz, start_d, end_d)
+        _start_pull(signal, region, choice["region_name"], tz, start_d, end_d, ss[pill_key] or "custom")
 
     job = ss.get("job")
     result = ss.get("result")
@@ -535,7 +536,7 @@ def _request_window(tz: str, start_d: date, end_d: date) -> tuple:
     return start, next_midnight - timedelta(seconds=1)
 
 
-def _start_pull(signal, region, region_name, tz, start_d: date, end_d: date) -> None:
+def _start_pull(signal, region, region_name, tz, start_d: date, end_d: date, quick_range: str) -> None:
     start, end = _request_window(tz, start_d, end_d)
     end = min(end, datetime.now(timezone.utc))
     old = ss.get("job")
@@ -561,6 +562,8 @@ def _start_pull(signal, region, region_name, tz, start_d: date, end_d: date) -> 
         "progress": progress,
         "params": {"signal": signal, "region": region, "region_name": region_name,
                    "tz": tz, "start": start_d, "end": end_d},
+        "started": monotonic(),
+        "quick_range": quick_range,
     }
     ss.pop("result", None)
 
@@ -587,13 +590,19 @@ def _finish_pull() -> None:
     except wt_api.BadCredentials:
         auth.require_sign_in("Your session ended. Sign in again to continue where you left off.")
     except wt_api.Forbidden:
-        st.error("Your account doesn't include this data. Choose another region or request access.")
+        usage_log.show_error("Your account doesn't include this data. Choose another region or request access.")
         return
     except wt_api.WattTimeError as exc:
-        st.error(f"The data request failed: {exc.message}")
+        usage_log.show_error(f"The data request failed: {exc.message}")
         return
-    usage_log.step("data_pulled")
     p = job["params"]
+    usage_log.step(
+        "data_pulled", once=False,
+        date_range_days=(p["end"] - p["start"]).days + 1,
+        quick_range=job["quick_range"],
+        download_seconds=round(monotonic() - job["started"], 1),
+        download_chunks=job["progress"]["total"],
+    )
     ss["result"] = {
         **p, "frame": carpet.to_frame(res.points, p["tz"]), "meta": res.meta, "warnings": res.warnings,
     }
@@ -682,7 +691,10 @@ def _preview(result: dict, units: str, minutes: int, res_label: str) -> None:
         file_name=f"{stem}.csv",
         mime="text/csv",
         type="primary",
-        on_click=lambda: usage_log.step("csv_downloaded"),
+        on_click=lambda: usage_log.step(
+            "csv_downloaded", once=False, units=units, resolution=res_label,
+            color_style=style if signal in carpet.EMISSIONS_SIGNALS else "",
+        ),
     )
     st.caption(
         f"{len(df):,} rows. Times are given in UTC and in local time ({result['tz']}); "

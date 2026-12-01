@@ -67,8 +67,11 @@ function sendRequestEmail_(username) {
 // Fields the app sends for each usage row. Columns in the sheet are matched by
 // header name, so they can be reordered, and other columns (notes, formulas)
 // can be added; a field with no column yet gets one added at the right.
-const LOG_COLUMNS = ['time_utc', 'session', 'username', 'step', 'seconds', 'signal', 'region', 'host',
-                     'user_local_time'];
+const LOG_COLUMNS = ['time_utc', 'session', 'username', 'step', 'seconds_since_start', 'seconds_since_previous',
+                     'signal', 'region', 'host',
+                     'user_local_time', 'browser', 'os', 'device',
+                     'date_range_days', 'quick_range', 'download_seconds', 'download_chunks',
+                     'units', 'resolution', 'color_style', 'error'];
 
 function cellValue_(v) {
   if (typeof v === 'number') return v;
@@ -130,6 +133,7 @@ function testSend() {
 /** Run from the editor once to grant the Sheets permission; adds one test row. */
 function testLog() {
   logRow_({time_utc: 'test', session: 'editor', username: 'test-user-from-editor',
-           step: 'test_from_editor', seconds: 0, signal: '', region: '', host: 'script editor',
+           step: 'test_from_editor', seconds_since_start: 0, seconds_since_previous: 0,
+           signal: '', region: '', host: 'script editor',
            user_local_time: ''});
 }

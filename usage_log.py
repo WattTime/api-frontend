@@ -5,7 +5,8 @@ when the upgrade-request Apps Script is configured (UPGRADE_REQUEST_URL and
 UPGRADE_REQUEST_KEY) -- as a row in a Google Sheet via that script's "log" action.
 
 A row holds the UTC time, a random per-session id, the signed-in username (blank
-before sign-in), the step, seconds since the session started, the selected signal
+before sign-in), the step, seconds since the session started and since the
+session's previous row, the selected signal
 and region (blank when none is selected), the app's host, which separates
 local test runs from the deployed app, and the same moment on the visitor's own
 clock with their browser's time zone. Never passwords, tokens or coordinates.
@@ -17,6 +18,7 @@ not interrupt a tester.
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -60,20 +62,94 @@ def _local_time(now_utc: datetime, browser_tz: Optional[str]) -> str:
     return f"{now_utc.astimezone(zone):%Y-%m-%d %H:%M:%S} ({browser_tz})"
 
 
-def build_row(name: str, ss, username: Optional[str], host: str, browser_tz: Optional[str] = None) -> dict:
+# Extra columns that particular steps fill in (blank on other rows).
+DETAIL_FIELDS = (
+    "date_range_days",   # data_pulled: days in the chosen range
+    "quick_range",       # data_pulled: quick-range button used, or "custom"
+    "download_seconds",  # data_pulled: Get data -> data ready
+    "download_chunks",   # data_pulled: API requests the download needed
+    "units",             # csv_downloaded
+    "resolution",        # csv_downloaded
+    "color_style",       # csv_downloaded
+    "error",             # error: the message shown
+)
+
+
+def parse_user_agent(ua: Optional[str]) -> tuple:
+    """(browser, os, device) from a User-Agent string, coarsely: "Chrome 131",
+    "Windows", "desktop". Order matters: Edge and Opera also say "Chrome", and
+    Chrome also says "Safari". Unknowns are blank."""
+    if not ua:
+        return "", "", ""
+    browser = ""
+    for label, pattern in (
+        ("Edge", r"Edg(?:e|A|iOS)?/(\d+)"),
+        ("Opera", r"(?:OPR|Opera)/(\d+)"),
+        ("Firefox", r"(?:Firefox|FxiOS)/(\d+)"),
+        ("Chrome", r"(?:Chrome|CriOS)/(\d+)"),
+        ("Safari", r"Version/(\d+).*Safari/"),
+    ):
+        m = re.search(pattern, ua)
+        if m:
+            browser = f"{label} {m.group(1)}"
+            break
+    if "iPhone" in ua or "iPad" in ua:
+        os_name = "iOS"
+    elif "Android" in ua:
+        os_name = "Android"
+    elif "Windows" in ua:
+        os_name = "Windows"
+    elif "CrOS" in ua:
+        os_name = "ChromeOS"
+    elif "Mac OS X" in ua or "Macintosh" in ua:
+        os_name = "macOS"
+    elif "Linux" in ua:
+        os_name = "Linux"
+    else:
+        os_name = ""
+    if "iPad" in ua or ("Android" in ua and "Mobile" not in ua):
+        device = "tablet"
+    elif "Mobi" in ua or "iPhone" in ua:
+        device = "mobile"
+    else:
+        device = "desktop"
+    return browser, os_name, device
+
+
+def build_row(
+    name: str,
+    ss,
+    username: Optional[str],
+    host: str,
+    browser_tz: Optional[str] = None,
+    user_agent: Optional[str] = None,
+    details: Optional[dict] = None,
+) -> dict:
+    details = details or {}
+    unknown = set(details) - set(DETAIL_FIELDS)
+    if unknown:
+        raise ValueError(f"unknown usage fields: {sorted(unknown)}")
     sel = ss.get("sel")  # None until a place is chosen; region is None if no region covers a pin
     now = datetime.now(timezone.utc)
-    return {
+    clock = time.monotonic()
+    browser, os_name, device = parse_user_agent(user_agent)
+    row = {
         "time_utc": now.strftime("%Y-%m-%d %H:%M:%S"),
         "session": ss["_usage_sid"],
         "username": username or "",
         "step": name,
-        "seconds": round(time.monotonic() - ss["_usage_t0"], 1),
+        "seconds_since_start": round(clock - ss["_usage_t0"], 1),
+        "seconds_since_previous": round(clock - ss.get("_usage_last", ss["_usage_t0"]), 1),
         "signal": sel["signal"] if sel else "",
         "region": (sel["region"] or "") if sel else "",
         "host": host,
         "user_local_time": _local_time(now, browser_tz),
+        "browser": browser,
+        "os": os_name,
+        "device": device,
     }
+    row.update({f: details.get(f, "") for f in DETAIL_FIELDS})
+    return row
 
 
 def _send(url: str, key: str, row: dict) -> None:
@@ -89,18 +165,48 @@ def _send(url: str, key: str, row: dict) -> None:
         _log.warning("usage row not saved to the sheet (%s): step=%s", reason, row["step"])
 
 
-def step(name: str) -> None:
-    """Record the first time this session reaches `name`."""
+def _record(name: str, details: dict) -> None:
+    ss = st.session_state
+    row = build_row(
+        name, ss, auth.username(), _host(), st.context.timezone, st.context.headers.get("User-Agent"), details
+    )
+    ss["_usage_last"] = time.monotonic()
+    extra = " ".join(f"{k}={v}" for k, v in details.items() if k != "error")
+    _log.info("session=%s step=%s t=%.1fs %s", row["session"], name, row["seconds_since_start"], extra)
+    url, key = app_secrets.get("UPGRADE_REQUEST_URL"), app_secrets.get("UPGRADE_REQUEST_KEY")
+    if url and key:
+        _SENDER.submit(_send, url, key, row)
+
+
+def _session() -> None:
     ss = st.session_state
     if "_usage_sid" not in ss:
         ss["_usage_sid"] = uuid.uuid4().hex[:10]
         ss["_usage_t0"] = time.monotonic()
+    if "_usage_seen" not in ss:  # also after sign-in/out, which keeps the id but clears this
         ss["_usage_seen"] = set()
-    if name in ss["_usage_seen"]:
-        return
-    ss["_usage_seen"].add(name)
-    row = build_row(name, ss, auth.username(), _host(), st.context.timezone)
-    _log.info("session=%s step=%s t=%.1fs", row["session"], name, row["seconds"])
-    url, key = app_secrets.get("UPGRADE_REQUEST_URL"), app_secrets.get("UPGRADE_REQUEST_KEY")
-    if url and key:
-        _SENDER.submit(_send, url, key, row)
+
+
+def step(name: str, once: bool = True, **details) -> None:
+    """Record that this session reached `name`. With once=True (the default) only
+    the first time; once=False for repeatable events such as downloads. `details`
+    fill the matching DETAIL_FIELDS columns."""
+    _session()
+    seen = st.session_state["_usage_seen"]
+    if once:
+        if name in seen:
+            return
+        seen.add(name)
+    _record(name, details)
+
+
+def show_error(message: str) -> None:
+    """Show an error to the visitor and record it (each distinct message once per
+    session, so an error that stays on screen across reruns isn't logged repeatedly)."""
+    st.error(message)
+    _session()
+    seen = st.session_state["_usage_seen"]
+    key = ("error", message)
+    if key not in seen:
+        seen.add(key)
+        _record("error", {"error": message})

@@ -81,19 +81,19 @@ def sign_in():
             submitted = st.form_submit_button("Sign in", type="primary", width="stretch")
         if submitted:
             if not user or not pw:
-                st.error("Enter your username and password.")
+                usage_log.show_error("Enter your username and password.")
             else:
                 try:
                     auth.sign_in(user.strip(), pw)
                 except wt_api.BadCredentials:
-                    st.error("Invalid username or password.")
+                    usage_log.show_error("Invalid username or password.")
                 except wt_api.Forbidden:
-                    st.error(
+                    usage_log.show_error(
                         "This account can't sign in yet. If you just created it, click the link in "
                         "the verification email we sent, then try again."
                     )
                 except wt_api.WattTimeError as exc:  # rate limit, outage, no response
-                    st.error(f"Sign-in didn't work: {exc.message}")
+                    usage_log.show_error(f"Sign-in didn't work: {exc.message}")
                 else:
                     usage_log.step("signed_in")
                     st.switch_page(routes.page("main"))
@@ -132,12 +132,12 @@ def register():
             elif pw != pw2:
                 errors.append("The two passwords don't match.")
             for e in errors:
-                st.error(e)
+                usage_log.show_error(e)
             if not errors:
                 try:
                     wt_api.register(user.strip(), pw, email.strip(), org.strip())
                 except wt_api.WattTimeError as exc:
-                    st.error(f"We couldn't create the account: {exc.message}")
+                    usage_log.show_error(f"We couldn't create the account: {exc.message}")
                 else:
                     usage_log.step("registered")
                     st.session_state["_pending_user"] = user.strip()
@@ -171,12 +171,12 @@ def forgot_password():
             submitted = st.form_submit_button("Email me a reset link", type="primary", width="stretch")
         if submitted:
             if not user.strip():
-                st.error("Enter your username.")
+                usage_log.show_error("Enter your username.")
             else:
                 try:
                     wt_api.request_password_reset(user.strip())
                 except wt_api.WattTimeError as exc:
-                    st.error(f"We couldn't send a reset link: {exc.message}")
+                    usage_log.show_error(f"We couldn't send a reset link: {exc.message}")
                 else:
                     st.success("If that account exists, we've emailed it a link to reset the password.")
         if st.button("Back to sign in", type="tertiary"):
