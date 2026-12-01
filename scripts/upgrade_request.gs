@@ -5,7 +5,8 @@
  *     -> emails the request to the address in script property TO_EMAIL.
  *   Usage log:       POST {"key": <shared key>, "action": "log", "row": {...}}
  *     -> appends the row to the "usage" tab of the Google Sheet whose ID is in
- *        script property SHEET_ID (the tab and its header are created if missing).
+ *        script property SHEET_ID. Values go under the header with the same
+ *        name, so columns can be reordered; missing ones are added at the right.
  *
  * The key must match the script property SHARED_KEY; it keeps casual visitors
  * to the web-app URL from using it. Addresses and IDs live in script
@@ -63,39 +64,56 @@ function sendRequestEmail_(username) {
   });
 }
 
-// Columns of the usage tab, in order; matches the row the app sends.
+// Fields the app sends for each usage row. Columns in the sheet are matched by
+// header name, so they can be reordered, and other columns (notes, formulas)
+// can be added; a field with no column yet gets one added at the right.
 const LOG_COLUMNS = ['time_utc', 'session', 'username', 'step', 'seconds', 'signal', 'region', 'host',
                      'user_local_time'];
+
+function cellValue_(v) {
+  if (typeof v === 'number') return v;
+  // Strings only, single line, bounded; a leading = + - @ is neutralised so a
+  // value can never run as a spreadsheet formula.
+  const t = String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').slice(0, 200);
+  return /^[=+\-@]/.test(t) ? "'" + t : t;
+}
 
 function logRow_(row) {
   if (!row || typeof row !== 'object') {
     return reply_(false, 'missing row');
   }
-  const values = LOG_COLUMNS.map(function (c) {
-    const v = row[c];
-    if (typeof v === 'number') return v;
-    // Strings only, single line, bounded; a leading = + - @ is neutralised so a
-    // value can never run as a spreadsheet formula.
-    const t = String(v === undefined || v === null ? '' : v).replace(/[\u0000-\u001f]/g, ' ').slice(0, 200);
-    return /^[=+\-@]/.test(t) ? "'" + t : t;
-  });
   const id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
   if (!id) {
     return reply_(false, 'SHEET_ID is not set');
   }
-  const book = SpreadsheetApp.openById(id);
-  const tab = book.getSheetByName('usage') || book.insertSheet('usage');
-  if (tab.getLastRow() === 0) {
-    tab.appendRow(LOG_COLUMNS);
-    tab.setFrozenRows(1);
-  } else {
-    // Columns added since the tab was created: bring the header row up to date.
-    const header = tab.getRange(1, 1, 1, LOG_COLUMNS.length).getValues()[0];
-    if (header.join('|') !== LOG_COLUMNS.join('|')) {
-      tab.getRange(1, 1, 1, LOG_COLUMNS.length).setValues([LOG_COLUMNS]);
+  // Rows from several testers can arrive at once; one at a time keeps the header
+  // check and the append from interleaving.
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const book = SpreadsheetApp.openById(id);
+    const tab = book.getSheetByName('usage') || book.insertSheet('usage');
+    if (tab.getLastRow() === 0) {
+      tab.appendRow(LOG_COLUMNS);
+      tab.setFrozenRows(1);
     }
+    const width = Math.max(tab.getLastColumn(), 1);
+    const header = tab.getRange(1, 1, 1, width).getValues()[0].map(function (h) {
+      return String(h).trim();
+    });
+    LOG_COLUMNS.forEach(function (name) {
+      if (header.indexOf(name) === -1) {
+        header.push(name);
+        tab.getRange(1, header.length).setValue(name);
+      }
+    });
+    const values = header.map(function (name) {
+      return LOG_COLUMNS.indexOf(name) === -1 ? '' : cellValue_(row[name]);
+    });
+    tab.appendRow(values);
+  } finally {
+    lock.releaseLock();
   }
-  tab.appendRow(values);
   return reply_(true);
 }
 
