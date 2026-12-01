@@ -41,3 +41,20 @@ def test_username_names_the_bad_characters():
 
 def test_username_empty():
     assert username_problems("") == ["Choose a username."]
+
+
+import wt_api  # noqa: E402
+from identity_pages import REGISTER_CONFLICT_HELP, register_failure_message  # noqa: E402
+
+
+def test_register_generic_400_gets_actionable_help():
+    # What /register sends for a taken username.
+    exc = wt_api.BadRequest(400, "Failed to create user")
+    assert register_failure_message(exc) == REGISTER_CONFLICT_HELP
+
+
+def test_register_other_errors_pass_through():
+    exc = wt_api.BadRequest(400, "Password too weak")
+    assert register_failure_message(exc) == "We couldn't create the account: Password too weak"
+    exc = wt_api.WattTimeError(500, "Failed to create user")
+    assert register_failure_message(exc) == "We couldn't create the account: Failed to create user"

@@ -199,13 +199,15 @@ def step(name: str, once: bool = True, **details) -> None:
     _record(name, details)
 
 
-def show_error(message: str) -> None:
+def show_error(message: str, status: Optional[int] = None) -> None:
     """Show an error to the visitor and record it (each distinct message once per
-    session, so an error that stays on screen across reruns isn't logged repeatedly)."""
+    session, so an error that stays on screen across reruns isn't logged repeatedly).
+    `status` is the API's HTTP status when the error came from the API; it is
+    recorded ("HTTP 400: ...") but not shown to the visitor."""
     st.error(message)
     _session()
     seen = st.session_state["_usage_seen"]
     key = ("error", message)
     if key not in seen:
         seen.add(key)
-        _record("error", {"error": message})
+        _record("error", {"error": f"HTTP {status}: {message}" if status else message})

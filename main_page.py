@@ -71,7 +71,7 @@ def _api(fn, *args, **kwargs):
     except wt_api.NotFound:
         raise
     except wt_api.WattTimeError as exc:
-        usage_log.show_error(f"The WattTime API request failed: {exc.message}")
+        usage_log.show_error(f"The WattTime API request failed: {exc.message}", exc.status)
         st.stop()
 
 
@@ -593,7 +593,7 @@ def _finish_pull() -> None:
         usage_log.show_error("Your account doesn't include this data. Choose another region or request access.")
         return
     except wt_api.WattTimeError as exc:
-        usage_log.show_error(f"The data request failed: {exc.message}")
+        usage_log.show_error(f"The data request failed: {exc.message}", exc.status)
         return
     p = job["params"]
     usage_log.step(

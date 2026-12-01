@@ -38,6 +38,24 @@ def username_problems(user: str) -> list:
     return problems
 
 
+# /register answers 400 {"error": "Failed to create user"} when the username is
+# already taken (checked against the live API 2026-12-01); it may say the same for
+# other conflicts, such as an email that already has an account.
+_REGISTER_GENERIC_FAILURE = "Failed to create user"
+REGISTER_CONFLICT_HELP = (
+    "We couldn't create the account. The username may already be taken, or this email "
+    "may already have an account. Try a different username, or, if you've used the "
+    "WattTime API before, sign in or reset your password."
+)
+
+
+def register_failure_message(exc: wt_api.WattTimeError) -> str:
+    """What to tell the visitor when /register refuses."""
+    if exc.status == 400 and exc.message.strip() == _REGISTER_GENERIC_FAILURE:
+        return REGISTER_CONFLICT_HELP
+    return f"We couldn't create the account: {exc.message}"
+
+
 def password_problems(pw: str) -> list:
     problems = []
     if len(pw) < 8:
@@ -93,7 +111,7 @@ def sign_in():
                         "the verification email we sent, then try again."
                     )
                 except wt_api.WattTimeError as exc:  # rate limit, outage, no response
-                    usage_log.show_error(f"Sign-in didn't work: {exc.message}")
+                    usage_log.show_error(f"Sign-in didn't work: {exc.message}", exc.status)
                 else:
                     usage_log.step("signed_in")
                     st.switch_page(routes.page("main"))
@@ -137,7 +155,7 @@ def register():
                 try:
                     wt_api.register(user.strip(), pw, email.strip(), org.strip())
                 except wt_api.WattTimeError as exc:
-                    usage_log.show_error(f"We couldn't create the account: {exc.message}")
+                    usage_log.show_error(register_failure_message(exc), exc.status)
                 else:
                     usage_log.step("registered")
                     st.session_state["_pending_user"] = user.strip()
@@ -176,7 +194,7 @@ def forgot_password():
                 try:
                     wt_api.request_password_reset(user.strip())
                 except wt_api.WattTimeError as exc:
-                    usage_log.show_error(f"We couldn't send a reset link: {exc.message}")
+                    usage_log.show_error(f"We couldn't send a reset link: {exc.message}", exc.status)
                 else:
                     st.success("If that account exists, we've emailed it a link to reset the password.")
         if st.button("Back to sign in", type="tertiary"):
