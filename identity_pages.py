@@ -39,13 +39,12 @@ def username_problems(user: str) -> list:
 
 
 # /register answers 400 {"error": "Failed to create user"} when the username is
-# already taken (checked against the live API 2026-12-01); it may say the same for
-# other conflicts, such as an email that already has an account.
+# already taken (checked against the live API 2026-12-01). An email address that
+# already has an account is allowed.
 _REGISTER_GENERIC_FAILURE = "Failed to create user"
 REGISTER_CONFLICT_HELP = (
-    "We couldn't create the account. The username may already be taken, or this email "
-    "may already have an account. Try a different username, or, if you've used the "
-    "WattTime API before, sign in or reset your password."
+    "We couldn't create the account. The username may already be taken. Try a different "
+    "username, or, if you've used the WattTime API before, sign in or reset your password."
 )
 
 
