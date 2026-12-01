@@ -36,16 +36,23 @@ def boundary_signal_for(signal_type: str, account_regions: dict) -> Optional[str
     return source
 
 
-@lru_cache(maxsize=None)
-def load_boundaries(signal_type: str) -> dict:
-    """GeoJSON FeatureCollection for one signal. Shared by all visitors (not user data)."""
-    return json.loads((MAPS_DIR / f"{signal_type}.geojson").read_text(encoding="utf-8"))
-
-
-@lru_cache(maxsize=None)
 def features_by_region(signal_type: str) -> dict:
-    """region -> Feature, outlines already simplified for drawing on the map."""
-    return {f["properties"]["region"]: f for f in load_boundaries(signal_type)["features"]}
+    """region -> Feature, outlines already simplified for drawing on the map.
+
+    Shared by all visitors (not user data). Cached per version of the file: a push
+    to Community Cloud replaces the files without restarting the server, so a
+    cache keyed on the signal alone would keep serving the old outlines.
+    """
+    path = MAPS_DIR / f"{signal_type}.geojson"
+    stat = path.stat()
+    return _read_features(str(path), stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=32)
+def _read_features(path: str, mtime_ns: int, size: int) -> dict:
+    """mtime_ns and size are cache keys only: they change when the file is replaced."""
+    fc = json.loads(Path(path).read_text(encoding="utf-8"))
+    return {f["properties"]["region"]: f for f in fc["features"]}
 
 
 @dataclass(frozen=True)

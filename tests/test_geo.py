@@ -1,3 +1,4 @@
+import os
 import json
 
 import pytest
@@ -67,11 +68,9 @@ def _fc(regions):
 def maps_dir(tmp_path, monkeypatch):
     (tmp_path / "co2_moer.geojson").write_text(json.dumps(_fc(["A", "B", "C"])), encoding="utf-8")
     monkeypatch.setattr(geo, "MAPS_DIR", tmp_path)
-    geo.load_boundaries.cache_clear()
-    geo.features_by_region.cache_clear()
+    geo._read_features.cache_clear()
     yield tmp_path
-    geo.load_boundaries.cache_clear()
-    geo.features_by_region.cache_clear()
+    geo._read_features.cache_clear()
 
 
 def test_boundary_signal_for(maps_dir):
@@ -111,3 +110,12 @@ def test_boundary_build_simplifies_and_rounds():
     assert abs(g_out.area - g_in.area) < 0.01
     flat = [c for c in out["coordinates"][0] for c in c]
     assert all(round(v, boundary_build.DECIMALS) == v for v in flat)
+
+
+def test_replaced_outline_file_is_read_again_without_a_restart(maps_dir):
+    assert sorted(geo.features_by_region("co2_moer")) == ["A", "B", "C"]
+    path = maps_dir / "co2_moer.geojson"
+    path.write_text(json.dumps(_fc(["A", "B", "C", "D"])), encoding="utf-8")
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))  # coarse clocks
+    assert sorted(geo.features_by_region("co2_moer")) == ["A", "B", "C", "D"]
