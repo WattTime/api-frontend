@@ -20,12 +20,10 @@ def test_row_has_username_step_and_selection_but_no_coordinates():
     assert row["step"] == "data_pulled"
     assert (row["signal"], row["region"], row["host"]) == ("co2_moer", "CAISO_NORTH", "app.streamlit.app")
     assert 4.5 <= row["seconds_since_start"] <= 6
-    assert row["seconds_since_previous"] == row["seconds_since_start"]  # first row of the session
     assert "37.77" not in str(row) and "-122.42" not in str(row)
-    assert list(row)[:13] == ["time_utc", "session", "username", "step", "seconds_since_start",
-                              "seconds_since_previous", "signal", "region", "host",
-                              "user_local_time", "browser", "os", "device"]
-    assert list(row)[13:] == list(usage_log.DETAIL_FIELDS)
+    assert list(row)[:12] == ["time_utc", "session", "username", "step", "seconds_since_start",
+                              "signal", "region", "host", "user_local_time", "browser", "os", "device"]
+    assert list(row)[12:] == list(usage_log.DETAIL_FIELDS)
 
 
 def test_row_before_sign_in_and_before_a_place_is_chosen():
@@ -121,6 +119,8 @@ def test_script_columns_match_the_row_the_app_sends():
      ("Chrome 131", "Android", "mobile")),
     ("Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0 Mobile/15E148 Safari/604.1",
      ("Chrome 131", "iOS", "tablet")),
+    ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36",
+     ("Headless Chrome 158", "Windows", "desktop")),
     (None, ("", "", "")),
 ])
 def test_parse_user_agent(ua, expected):
@@ -137,10 +137,3 @@ def test_unknown_detail_field_is_a_bug_not_a_silent_column():
     with pytest.raises(ValueError):
         usage_log.build_row("x", _ss(None), None, "h", details={"colour": "red"})
 
-
-def test_seconds_since_previous_counts_from_the_last_row():
-    ss = _ss(None)
-    ss["_usage_last"] = time.monotonic() - 2
-    row = usage_log.build_row("pin_dropped", ss, "alice", "h")
-    assert 4.5 <= row["seconds_since_start"] <= 6
-    assert 1.5 <= row["seconds_since_previous"] <= 3

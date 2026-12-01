@@ -5,8 +5,7 @@ when the upgrade-request Apps Script is configured (UPGRADE_REQUEST_URL and
 UPGRADE_REQUEST_KEY) -- as a row in a Google Sheet via that script's "log" action.
 
 A row holds the UTC time, a random per-session id, the signed-in username (blank
-before sign-in), the step, seconds since the session started and since the
-session's previous row, the selected signal
+before sign-in), the step, seconds since the session started, the selected signal
 and region (blank when none is selected), the app's host, which separates
 local test runs from the deployed app, and the same moment on the visitor's own
 clock with their browser's time zone. Never passwords, tokens or coordinates.
@@ -85,6 +84,8 @@ def parse_user_agent(ua: Optional[str]) -> tuple:
     for label, pattern in (
         ("Edge", r"Edg(?:e|A|iOS)?/(\d+)"),
         ("Opera", r"(?:OPR|Opera)/(\d+)"),
+        # Automated browsers (link previews, screenshot services, test scripts)
+        ("Headless Chrome", r"HeadlessChrome/(\d+)"),
         ("Firefox", r"(?:Firefox|FxiOS)/(\d+)"),
         ("Chrome", r"(?:Chrome|CriOS)/(\d+)"),
         ("Safari", r"Version/(\d+).*Safari/"),
@@ -139,7 +140,6 @@ def build_row(
         "username": username or "",
         "step": name,
         "seconds_since_start": round(clock - ss["_usage_t0"], 1),
-        "seconds_since_previous": round(clock - ss.get("_usage_last", ss["_usage_t0"]), 1),
         "signal": sel["signal"] if sel else "",
         "region": (sel["region"] or "") if sel else "",
         "host": host,
@@ -170,7 +170,6 @@ def _record(name: str, details: dict) -> None:
     row = build_row(
         name, ss, auth.username(), _host(), st.context.timezone, st.context.headers.get("User-Agent"), details
     )
-    ss["_usage_last"] = time.monotonic()
     extra = " ".join(f"{k}={v}" for k, v in details.items() if k != "error")
     _log.info("session=%s step=%s t=%.1fs %s", row["session"], name, row["seconds_since_start"], extra)
     url, key = app_secrets.get("UPGRADE_REQUEST_URL"), app_secrets.get("UPGRADE_REQUEST_KEY")

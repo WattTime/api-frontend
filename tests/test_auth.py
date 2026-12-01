@@ -48,8 +48,8 @@ def test_sign_out_clears_everything(monkeypatch):
 
 def test_usage_session_survives_sign_in_but_its_logged_steps_reset(monkeypatch):
     state, _ = _state(None)
-    state.update({"_usage_sid": "visit1", "_usage_t0": 1.0, "_usage_last": 2.0, "_usage_seen": {"landing"}})
+    state.update({"_usage_sid": "visit1", "_usage_t0": 1.0, "_usage_seen": {"landing"}})
     monkeypatch.setattr(auth, "st", SimpleNamespace(session_state=state))
     auth._set("bob", _token())
-    assert (state["_usage_sid"], state["_usage_t0"], state["_usage_last"]) == ("visit1", 1.0, 2.0)
+    assert (state["_usage_sid"], state["_usage_t0"]) == ("visit1", 1.0)
     assert "_usage_seen" not in state
